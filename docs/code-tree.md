@@ -33,8 +33,9 @@ LocalScribe_whisper_modal/
 │       ├── modal_app.py      Modal.com GPU execution
 │       └── writers.py        segments → txt/srt/vtt/json/tsv
 ├── frontend/                 plain HTML/CSS/JS, no build step
-│   ├── index.html + app.js   Home: scan, select, options, preview, run; also the "job view"
-│   │                         (/?job=<id>) that replays/follows a job from the Job Explorer
+│   ├── index.html + app.js   Home: scan, select, options, preview, run
+│   ├── job.html              Job details page (Job Explorer tab): same cards as index.html,
+│   │                         read-only; app.js replays/follows the job (job.html?id=<id>)
 │   ├── jobs.html + jobs.js   Job Explorer table (newest first, auto-refresh while running)
 │   ├── common.js             shared formatters, status badges, top nav + "N running" badge
 │   └── style.css             all styles (light/dark)

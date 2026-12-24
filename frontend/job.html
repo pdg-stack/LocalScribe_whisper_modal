@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<!-- NOTE: this page is a copy of index.html's markup (same cards, same app.js) shown
+     read-only for one job, under the Job Explorer tab. Keep the two in step. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalScribe — Job details</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-page="job">
+  <main class="page">
+    <div id="top-nav"></div>
+
+    <header class="app-header">
+      <h1>Job details</h1>
+      <p class="subtitle">What this job was run with, and how it went. A running job keeps updating live.</p>
+    </header>
+
+    <section class="card job-banner" id="job-view-banner">
+      <div class="job-banner-main">
+        <a class="btn btn-secondary" id="back-btn" href="/jobs.html">&larr; Back to Job Explorer</a>
+        <span>Job <code id="job-view-id"></code></span>
+        <span id="job-view-status"></span>
+      </div>
+      <p class="hint job-banner-meta" id="job-view-meta"></p>
+    </section>
+
+    <!-- Step 1: Folder -->
+    <section class="card" id="folder-step">
+      <label for="folder-path" class="field-label">Full path of your local folder containing media files to transcribe.</label>
+      <p class="hint sub-label">Supported: .mp4, .mov, .mkv, .avi, .webm, .m4v, .wmv, .flv (video) &middot; .mp3, .wav, .m4a, .flac, .aac, .ogg, .wma (audio)</p>
+      <div class="row">
+        <div class="folder-input-wrap">
+          <button type="button" id="browse-folder-btn" class="icon-btn" aria-label="Browse for a folder" title="Browse for a folder">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          </button>
+          <input type="text" id="folder-path" placeholder="Paste a folder path, e.g. D:\Videos\Project" autocomplete="off" />
+          <ul id="folder-history-dropdown" class="folder-history-dropdown" hidden></ul>
+        </div>
+        <button id="analyze-btn" class="btn btn-primary">Analyze</button>
+        <button id="reset-btn" class="btn btn-secondary">Reset</button>
+      </div>
+      <p id="folder-status" class="status" hidden></p>
+    </section>
+
+    <!-- Step 2: File selection -->
+    <section class="card" id="selection-step" hidden>
+      <h2>Select the files to transcribe</h2>
+      <table class="scan-table" id="scan-table">
+        <thead>
+          <tr>
+            <th class="col-label"></th>
+            <th>Count</th>
+            <th>Size</th>
+            <th>Duration</th>
+          </tr>
+        </thead>
+        <tbody id="scan-table-body"></tbody>
+      </table>
+      <p class="summary-line" id="selection-summary">Selected: 0 files</p>
+    </section>
+
+    <!-- Step 3: Options -->
+    <section class="card" id="options-step" hidden>
+      <div class="field-row">
+        <label for="model-select">
+          <a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener noreferrer">Whisper model</a>
+          <span class="hint">(faster-whisper)</span>
+        </label>
+        <select id="model-select">
+          <option value="tiny">tiny</option>
+          <option value="base">base</option>
+          <option value="small" selected>small</option>
+          <option value="medium">medium</option>
+          <option value="large-v3">large-v3</option>
+          <option value="large-v3-turbo">large-v3-turbo</option>
+        </select>
+      </div>
+
+      <div class="field-row">
+        <label for="hf-token">
+          <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">Hugging Face Token</a>
+          <span class="hint">(optional -- raises the model-download rate limit)</span>
+        </label>
+        <div class="password-field">
+          <input type="password" id="hf-token" autocomplete="off" />
+          <button type="button" class="eye-toggle" data-target="hf-token" aria-label="Show Hugging Face Token"></button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label><input type="checkbox" id="translate-check" /> Translate to English</label>
+        <p class="hint" id="translate-hint"></p>
+      </div>
+
+      <div class="field-row">
+        <label for="language-select">
+          Transcription script
+          <span class="hint" id="language-hint">(the script the text is written in -- the audio's language is always auto-detected; a non-matching script is transliterated, not translated)</span>
+        </label>
+        <select id="language-select"></select>
+      </div>
+
+      <div class="field-row">
+        <label>Output formats</label>
+        <div class="inline-checks" id="format-checks">
+          <label><input type="checkbox" value="txt" checked /> txt</label>
+          <label><input type="checkbox" value="srt" checked /> srt</label>
+          <label><input type="checkbox" value="vtt" /> vtt</label>
+          <label><input type="checkbox" value="json" /> json</label>
+          <label><input type="checkbox" value="tsv" /> tsv</label>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label>Execution</label>
+        <div class="inline-checks">
+          <label><input type="radio" name="execution" value="local" checked /> Local</label>
+          <label><input type="radio" name="execution" value="modal" /> Modal.com</label>
+        </div>
+      </div>
+
+      <div class="field-row exec-detail" id="local-fields">
+        <label>Local resources detected</label>
+        <p class="hint" id="local-resource-info"></p>
+      </div>
+
+      <div class="field-row exec-detail" id="modal-fields" hidden>
+        <label for="gpu-select">
+          <a href="https://modal.com/pricing" target="_blank" rel="noopener noreferrer">GPU type</a>
+        </label>
+        <div class="gpu-row">
+          <select id="gpu-select"></select>
+          <span class="hint" id="gpu-recommendation"></span>
+        </div>
+        <label for="modal-token-id">
+          <a href="https://modal.com/settings/tokens" target="_blank" rel="noopener noreferrer">Modal Token ID</a>
+        </label>
+        <div class="password-field">
+          <input type="password" id="modal-token-id" autocomplete="off" />
+          <button type="button" class="eye-toggle" data-target="modal-token-id" aria-label="Show Modal Token ID"></button>
+        </div>
+        <label for="modal-token-secret">
+          <a href="https://modal.com/settings/tokens" target="_blank" rel="noopener noreferrer">Modal Token Secret</a>
+        </label>
+        <div class="password-field">
+          <input type="password" id="modal-token-secret" autocomplete="off" />
+          <button type="button" class="eye-toggle" data-target="modal-token-secret" aria-label="Show Modal Token Secret"></button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label><input type="checkbox" id="cleanup-check" checked /> Delete intermediate audio files when done</label>
+      </div>
+    </section>
+
+    <!-- Action row -->
+    <section class="card" id="action-step" hidden>
+      <button id="preview-btn" class="btn btn-secondary" disabled>Preview</button>
+
+      <div id="preview-panel" class="preview-panel" hidden>
+        <div id="preview-conflicts" class="conflict-warning" hidden>
+          <strong>Some selected files are already being processed by a running job.</strong>
+          <p>Remove them from your selection (untick them above), then click Preview again. Begin stays hidden until none are left.</p>
+          <ul id="preview-conflicts-list"></ul>
+        </div>
+        <p class="summary-line" id="preview-selection-summary"></p>
+        <table class="phase-table">
+          <thead>
+            <tr><th>Steps</th><th>Est. time</th><th>Est. cost</th></tr>
+          </thead>
+          <tbody id="preview-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Begin row: its own block, outside the Preview card, only shown
+         once Preview has actually been run -->
+    <div id="begin-row" class="begin-row card" hidden>
+      <button id="begin-btn" class="btn btn-primary">Begin</button>
+    </div>
+
+    <!-- Run step -->
+    <section class="card" id="run-step" hidden>
+      <p id="run-job-id-display" class="job-id-display hint" hidden>
+        Job ID: <code id="run-job-id-text"></code>
+        <button type="button" id="run-copy-job-id-btn" class="copy-btn" aria-label="Copy job ID" title="Copy job ID">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </p>
+      <div class="progress-row">
+        <progress id="progress-bar" max="100" value="0"></progress>
+        <span id="progress-percent-label" class="hint">0%</span>
+        <button id="cancel-btn" class="btn btn-danger">Cancel</button>
+      </div>
+      <div class="log-box" id="log-box"></div>
+    </section>
+
+    <!-- Diagnostics -->
+    <section class="card" id="diagnostics-step" hidden>
+      <p id="diagnostics-summary" class="summary-line"></p>
+      <table class="phase-table">
+        <thead>
+          <tr><th></th><th>Total</th><th>Per file</th><th>Per minute of media</th></tr>
+        </thead>
+        <tbody id="diagnostics-table-body"></tbody>
+      </table>
+      <p class="hint">Full per-file logs saved under <code>logs/</code> locally.</p>
+    </section>
+  </main>
+
+  <!-- Fatal-error dialog: for a job-ending error that isn't a normal
+       per-file failure (e.g. the batch's real upload size exceeds
+       Modal.com's limit) -- shown over the page in addition to the
+       matching line already in the execution log below. -->
+  <div id="fatal-error-overlay" class="modal-overlay" hidden>
+    <div class="modal-dialog" role="alertdialog" aria-labelledby="fatal-error-title" aria-describedby="fatal-error-message">
+      <h2 id="fatal-error-title">Job stopped</h2>
+      <p id="fatal-error-message"></p>
+      <div class="modal-actions">
+        <button id="fatal-error-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button id="fatal-error-ok-btn" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Job-limit dialog: shown when Begin is refused because the maximum
+       number of jobs is already running. -->
+  <div id="cap-dialog-overlay" class="modal-overlay" hidden>
+    <div class="modal-dialog modal-dialog--warning" role="alertdialog" aria-labelledby="cap-dialog-title" aria-describedby="cap-dialog-message">
+      <h2 id="cap-dialog-title">Too many jobs running</h2>
+      <p id="cap-dialog-message"></p>
+      <div class="modal-actions">
+        <button id="cap-dialog-close-btn" class="btn btn-secondary">Close</button>
+        <a id="cap-dialog-jobs-link" class="btn btn-primary" href="/jobs.html">View All Jobs</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

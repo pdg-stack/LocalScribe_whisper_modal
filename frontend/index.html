@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<!-- NOTE: job.html is a copy of this page's markup (the job-detail page reuses the
+     same cards and app.js, in read-only mode). Keep the two in step. -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -6,7 +8,7 @@
   <title>LocalScribe</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-page="home">
   <main class="page">
     <div id="top-nav"></div>
 
@@ -14,16 +16,6 @@
       <h1>LocalScribe</h1>
       <p class="subtitle">Transcribe local audio &amp; video files with Whisper — locally or on Modal.com</p>
     </header>
-
-    <!-- Shown only when a job from the Job Explorer is open (/?job=<id>) -->
-    <section class="card job-banner" id="job-view-banner" hidden>
-      <div class="job-banner-main">
-        <span>Viewing job <code id="job-view-id"></code></span>
-        <span id="job-view-status"></span>
-        <span class="hint" id="job-view-meta"></span>
-      </div>
-      <a class="btn btn-primary" href="/">New job</a>
-    </section>
 
     <!-- Step 1: Folder -->
     <section class="card" id="folder-step">

@@ -17,7 +17,16 @@ const RECOMMENDED_GPU = "L4";
 
 // Formatters (formatBytes, formatDuration, ...) live in common.js, shared with
 // the Job Explorer page; common.js is loaded first (see index.html).
-initNav("home");
+// Two pages share this script: Home (index.html) and the read-only job-detail
+// page (job.html, under the Job Explorer tab). <body data-page> says which.
+const IS_JOB_PAGE = document.body.dataset.page === "job";
+initNav(IS_JOB_PAGE ? "jobs" : "home");
+
+// Old links of the form /?job=<id> now live on the job-detail page.
+(() => {
+  const legacy = new URLSearchParams(window.location.search).get("job");
+  if (!IS_JOB_PAGE && legacy) window.location.replace(`/job.html?id=${encodeURIComponent(legacy)}`);
+})();
 
 // ---------- State ----------
 
@@ -985,7 +994,7 @@ function renderConflicts(conflicts) {
     const code = document.createElement("code");
     code.textContent = c.path;
     const link = document.createElement("a");
-    link.href = `/?job=${encodeURIComponent(c.job_id)}`;
+    link.href = `/job.html?id=${encodeURIComponent(c.job_id)}`;
     link.textContent = `job ${shortJobId(c.job_id)}`;
     li.append(code, " — in ", link);
     previewConflictsList.appendChild(li);
@@ -1339,7 +1348,7 @@ function showDiagnostics(result) {
   `;
 }
 
-// ---------- Job view: open a job from the Job Explorer (/?job=<id>) ----------
+// ---------- Job view: the job-detail page (job.html?id=<id>), reached from the Job Explorer ----------
 //
 // The Home page is repopulated from the job's stored snapshot -- folder,
 // the exact files that were selected, the options -- plus its Steps table;
@@ -1365,6 +1374,7 @@ function setJobBanner(detail) {
   if (detail.snapshot.imported) jobViewMeta.textContent += ` · ${detail.snapshot.imported_note}`;
   jobViewBanner.hidden = false;
 }
+
 
 // Re-reads the job's status (e.g. Running -> Completed) once its stream ends.
 async function refreshJobBanner() {
@@ -1462,7 +1472,7 @@ async function openJobView(jobId) {
     detail = await res.json();
   } catch (e) {
     folderStatus.textContent =
-      "That job could not be found — only the 50 most recent jobs are kept. Open the Job Explorer to pick another.";
+      "That job could not be found — only the 50 most recent jobs are kept. Use Back to pick another.";
     folderStatus.className = "status error";
     folderStatus.hidden = false;
     return;
@@ -1471,6 +1481,9 @@ async function openJobView(jobId) {
 
   jobViewId = jobId;
   const snap = detail.snapshot;
+  // The folder card is reused from Home: say what it is on this page.
+  document.querySelector("#folder-step .field-label").textContent = "Folder the files were in";
+  document.querySelectorAll("#folder-step .sub-label").forEach((el) => { el.hidden = true; });
   document.title = `LocalScribe — job ${shortJobId(jobId)}`;
   setJobBanner(detail);
 
@@ -1511,5 +1524,13 @@ async function openJobView(jobId) {
   startJobStream(jobId);
 }
 
-const requestedJobId = new URLSearchParams(window.location.search).get("job");
-if (requestedJobId) openJobView(requestedJobId);
+if (IS_JOB_PAGE) {
+  const requestedJobId = new URLSearchParams(window.location.search).get("id");
+  if (requestedJobId) {
+    openJobView(requestedJobId);
+  } else {
+    folderStatus.textContent = "No job selected — go back to the Job Explorer and pick one.";
+    folderStatus.className = "status error";
+    folderStatus.hidden = false;
+  }
+}

@@ -35,8 +35,8 @@ either on your own machine (CPU) or on [Modal.com](https://modal.com) GPUs.
   never a file you already had — cleanup still runs even if a later
   phase failed or the job was cancelled.
 - **Job Explorer**: every recent job (the 50 latest) in one table —
-  ID, date, status, file count, size in GB, a summary, and how long it
-  took. Open any job to see exactly what was selected and which options
+  ID, date, status, file count, size in GB, a summary, cost (Modal.com
+  jobs), and how long it took. Open any job to see exactly what was selected and which options
   it used, plus its steps, progress and full log; a job that is still
   running keeps updating live.
 - **Up to 3 jobs at once** (local and Modal.com combined). Starting a
@@ -95,8 +95,9 @@ either on your own machine (CPU) or on [Modal.com](https://modal.com) GPUs.
    finishes.
 6. Review the diagnostics summary once it's done.
 7. Open **Job Explorer** (top bar) any time to find a past or running
-   job. Click a row to open it on the Home page; **New job** returns to a
-   blank form. The top bar shows how many of the 3 job slots are in use.
+   job. Click a row to open its details page (still under the Job
+   Explorer tab); **← Back to Job Explorer** returns to the list. The top
+   bar shows how many of the 3 job slots are in use.
 
 Output files land next to the source file with the same base name (e.g.
 `clip.mp4` → `clip.txt`, `clip.srt`, …). If "delete intermediate audio
