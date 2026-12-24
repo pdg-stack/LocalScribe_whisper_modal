@@ -1334,8 +1334,8 @@ function showDiagnostics(result) {
     : `${total} files processed — ${result.succeeded} succeeded, ${result.failed} failed`;
 
   diagnosticsTableBody.innerHTML = `
-    <tr><td>Processing time</td><td>${formatDuration(result.total_sec)}</td><td>${formatDuration(result.per_file_sec)}</td><td>${formatDuration(result.per_minute_sec)}</td></tr>
-    <tr><td>Cost</td><td>${formatCost(result.total_cost)}</td><td>${formatCost(result.per_file_cost)}</td><td>${formatCost(result.per_minute_cost)}</td></tr>
+    <tr><td>Processing time</td><td>${formatDuration(result.total_sec)}</td><td>${formatDuration(result.per_file_sec)}</td><td>${result.per_minute_sec == null ? "—" : formatDuration(result.per_minute_sec)}</td></tr>
+    <tr><td>Cost</td><td>${formatCost(result.total_cost)}</td><td>${formatCost(result.per_file_cost)}</td><td>${result.per_minute_cost == null ? "—" : formatCost(result.per_minute_cost)}</td></tr>
   `;
 }
 
@@ -1359,8 +1359,10 @@ function setJobBanner(detail) {
   jobViewIdText.textContent = detail.id;
   jobViewStatus.innerHTML = "";
   jobViewStatus.appendChild(statusBadge(detail.status));
+  const size = detail.total_bytes ? ` · ${formatGB(detail.total_bytes)}` : "";
   jobViewMeta.textContent =
-    `${detail.file_count} files · ${formatGB(detail.total_bytes)} · started ${new Date(detail.created_at).toLocaleString()}`;
+    `${detail.file_count} files${size} · started ${new Date(detail.created_at).toLocaleString()}`;
+  if (detail.snapshot.imported) jobViewMeta.textContent += ` · ${detail.snapshot.imported_note}`;
   jobViewBanner.hidden = false;
 }
 
@@ -1374,17 +1376,20 @@ async function refreshJobBanner() {
 }
 
 // Read-only list of the files this job was started with.
-function renderJobSnapshotSelection(files) {
+function renderJobSnapshotSelection(files, fileCount = files.length) {
   document.querySelector("#selection-step h2").textContent = "Files in this job";
   scanTableBody.innerHTML = "";
 
   const totalSize = files.reduce((s, f) => s + (f.size_bytes || 0), 0);
   const totalDuration = files.reduce((s, f) => s + (f.duration_sec || 0), 0);
+  // A job imported from an old log has no sizes/durations -- say so instead of "0 B".
+  const sizeText = totalSize ? formatBytes(totalSize) : "—";
+  const durationText = totalDuration ? formatDuration(totalDuration) : "—";
 
   const head = document.createElement("tr");
   head.className = "scope-row";
   head.innerHTML = `<td class="col-label"><span class="row-label-text">Selected files</span></td>
-    <td>${formatCount(files.length)}</td><td>${formatBytes(totalSize)}</td><td>${formatDuration(totalDuration)}</td>`;
+    <td>${formatCount(fileCount)}</td><td>${sizeText}</td><td>${durationText}</td>`;
   scanTableBody.appendChild(head);
 
   const addRow = (label, size, duration) => {
@@ -1405,14 +1410,15 @@ function renderJobSnapshotSelection(files) {
     scanTableBody.appendChild(tr);
   };
   files.slice(0, MAX_SNAPSHOT_FILE_ROWS).forEach((f) => {
-    addRow(f.path, f.size_bytes ? formatBytes(f.size_bytes) : "", formatDuration(f.duration_sec || 0));
+    addRow(f.path, f.size_bytes ? formatBytes(f.size_bytes) : "", f.duration_sec ? formatDuration(f.duration_sec) : "");
   });
   if (files.length > MAX_SNAPSHOT_FILE_ROWS) {
     addRow(`… and ${files.length - MAX_SNAPSHOT_FILE_ROWS} more files`, "", "");
   }
 
-  selectionSummary.textContent =
-    `Selected: ${files.length} files — ${formatBytes(totalSize)}, ${formatDuration(totalDuration)}`;
+  selectionSummary.textContent = totalSize
+    ? `Selected: ${files.length} files — ${formatBytes(totalSize)}, ${formatDuration(totalDuration)}`
+    : `${fileCount} files`;
 }
 
 // Puts the job's options into the real controls (they are locked right after).
@@ -1421,6 +1427,14 @@ function applyJobOptions(snap) {
   formatChecks.querySelectorAll("input[type=checkbox]").forEach((c) => {
     c.checked = snap.formats.includes(c.value);
   });
+  // Old logs never recorded these -- hide the row rather than show a misleading blank/default.
+  if (snap.imported) {
+    formatChecks.closest(".field-row").hidden = true;
+    if (snap.language == null) {
+      languageSelect.closest(".field-row").hidden = true;
+      translateCheck.closest(".field-row").hidden = true;
+    }
+  }
   executionRadios.forEach((r) => { r.checked = r.value === snap.execution; });
   localFields.hidden = snap.execution !== "local";
   modalFields.hidden = snap.execution !== "modal";
@@ -1462,8 +1476,9 @@ async function openJobView(jobId) {
 
   // Folder, selection, options: the job's own snapshot, read-only.
   folderPathInput.value = snap.folder_path;
+  if (!snap.folder_path) folderPathInput.placeholder = "Not recorded (this job ran before job history existed)";
   [analyzeBtn, resetBtn, browseFolderBtn].forEach((el) => { el.hidden = true; });
-  renderJobSnapshotSelection(snap.files);
+  renderJobSnapshotSelection(snap.files, detail.file_count);
   selectionStep.hidden = false;
   applyJobOptions(snap);
   optionsStep.hidden = false;
@@ -1474,11 +1489,17 @@ async function openJobView(jobId) {
   const modeLabel = snap.execution === "modal" ? `Modal.com (${snap.gpu})` : "Local";
   previewSelectionSummary.textContent =
     `${snap.files.length} files — ${formatBytes(selSize)}, ${formatDuration(selDuration)} · ${snap.model} model · ${snap.formats.join(", ")} · ${modeLabel}`;
-  renderPhaseTable(detail.phases.phases, detail.phases.total);
   previewBtn.hidden = true;
-  previewPanel.hidden = false;
   beginRow.hidden = true;
-  actionStep.hidden = false;
+  if (snap.imported) {
+    // No steps estimate was ever recorded for this job -- show nothing
+    // rather than an empty table; the log and result below are real.
+    actionStep.hidden = true;
+  } else {
+    renderPhaseTable(detail.phases.phases, detail.phases.total);
+    previewPanel.hidden = false;
+    actionStep.hidden = false;
+  }
 
   setPreRunSectionsLocked(true);
 

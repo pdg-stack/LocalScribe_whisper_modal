@@ -116,6 +116,40 @@ class JobStore:
             )
             self._prune_locked()
 
+    def import_job(
+        self, job_id: str, *, created_at: str, finished_at: str | None, status: str,
+        snapshot: dict, phases: dict, result: dict | None, events: list[dict],
+        file_count: int, total_bytes: int,
+    ) -> bool:
+        """Adds a job that ran *before* job history existed (rebuilt from its
+        old log file by legacy_import.py), with its original timestamps.
+        Returns False (and changes nothing) if that job id is already stored,
+        so importing twice is harmless."""
+        with self._lock:
+            if self._conn.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
+                return False
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute(
+                    "INSERT INTO jobs (id, created_at, finished_at, status, snapshot, phases, result,"
+                    " file_count, total_bytes, model, execution) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        job_id, created_at, finished_at, status, json.dumps(snapshot), json.dumps(phases),
+                        json.dumps(result) if result is not None else None, file_count, total_bytes,
+                        snapshot.get("model", ""), snapshot.get("execution", ""),
+                    ),
+                )
+                self._conn.executemany(
+                    "INSERT INTO job_events (job_id, seq, payload) VALUES (?,?,?)",
+                    [(job_id, i, json.dumps(e)) for i, e in enumerate(events)],
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._prune_locked()
+            return True
+
     def append_event(self, job_id: str, seq: int, event: dict) -> None:
         with self._lock:
             buf = self._buffers.setdefault(job_id, [])

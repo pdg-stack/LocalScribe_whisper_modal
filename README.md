@@ -146,6 +146,20 @@ pruned. Modal.com and Hugging Face tokens are **never** stored with a job.
 If the server stops while a job is running, that job shows as
 **Interrupted** the next time it starts.
 
+**Jobs from before job history existed** can be brought in from their old
+log files (one-time, safe to re-run):
+
+```bash
+uv run python -m backend.legacy_import --dry-run   # preview
+uv run python -m backend.legacy_import             # import
+```
+
+Old logs never recorded the folder, file sizes/durations, output formats or
+the steps estimate, so those show as "not recorded" for imported jobs; the
+file list, log, result, time and cost are the real ones. Stop the server
+before running it with `uv run` (uv re-syncs the environment the server is
+using), or call `.venv\Scripts\python.exe -m backend.legacy_import` directly.
+
 Handy for your own analysis — e.g. with [DuckDB](https://duckdb.org)
 (not required by the app):
 `duckdb -c "select * from read_json('logs/*.jsonl')"` reads the detailed

@@ -107,7 +107,7 @@ function renderJobs(jobs) {
       td(new Date(job.created_at).toLocaleString()),
       td(statusBadge(job.status)),
       td(String(job.file_count), "num"),
-      td(formatGB(job.total_bytes), "num"),
+      td(job.total_bytes ? formatGB(job.total_bytes) : "—", "num"), // 0 = not recorded (jobs imported from old logs)
       summaryCell(job),
       td(dur === null ? "—" : formatDuration(dur), "num"),
     );
