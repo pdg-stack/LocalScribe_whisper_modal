@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -18,6 +20,7 @@ from backend.config import (
 )
 from backend.estimator import UploadSizeExceededError, aggregate_phases, compute_steps
 from backend.ffmpeg_utils import FfmpegNotFoundError
+from backend.job_store import get_store
 from backend.jobs import create_job, get_job, request_cancel
 from backend.models import PreferencesModel, PreviewRequest, ScanRequest, TranscribeRequest
 from backend.pipeline import run_job_safe
@@ -29,8 +32,23 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 PREFS_PATH = PROJECT_ROOT / "user_prefs.json"
 
 _prefs_lock = threading.Lock()
+logger = logging.getLogger(__name__)
 
-app = FastAPI(title="LocalScribe_whisper_modal")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Any job still marked "running" in the history belongs to a previous
+    # server process that is gone -- it can never finish, so say so.
+    try:
+        count = get_store().mark_interrupted()
+        if count:
+            logger.info("Marked %d job(s) from a previous run as interrupted", count)
+    except Exception:  # noqa: BLE001 -- history problems must not stop the app starting
+        logger.exception("Could not read the job history at startup")
+    yield
+
+
+app = FastAPI(title="LocalScribe_whisper_modal", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -181,10 +199,14 @@ async def api_transcribe(req: TranscribeRequest):
         # Defense in depth -- Begin never appears without a successful
         # Preview first (which already runs this same check), but this
         # endpoint could in principle be called directly.
-        compute_steps(files, req.model, req.execution, req.gpu, req.cleanup)
+        steps = compute_steps(files, req.model, req.execution, req.gpu, req.cleanup)
     except UploadSizeExceededError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    job = create_job()
+    phases = aggregate_phases(steps, req.execution, req.cleanup)
+    job = create_job(
+        build_snapshot(req, files),
+        {"phases": phases, "total": {"sec": sum(p["sec"] for p in phases), "cost": sum(p["cost"] for p in phases)}},
+    )
     asyncio.create_task(run_job_safe(
         job, req.folder_path, files, req.model, req.formats, req.execution, req.gpu, req.cleanup,
         req.modal_token_id, req.modal_token_secret, req.hf_token,
@@ -193,18 +215,44 @@ async def api_transcribe(req: TranscribeRequest):
     return {"job_id": job.id}
 
 
+def build_snapshot(req: TranscribeRequest, files: list[dict]) -> dict:
+    """What a job was run with, as shown later in the Job Explorer. Built
+    field by field (never by dumping the request) so the Modal.com and
+    Hugging Face tokens can never end up in the job history."""
+    return {
+        "folder_path": req.folder_path,
+        "files": files,
+        "model": req.model,
+        "formats": req.formats,
+        "execution": req.execution,
+        "gpu": req.gpu,
+        "cleanup": req.cleanup,
+        "language": req.language,
+        "translate": req.translate,
+    }
+
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event)}\n\n"
+
+
 @app.get("/api/jobs/{job_id}/stream")
 async def api_job_stream(job_id: str):
+    """Server-sent events for one job: every event from the beginning, then
+    live ones until it ends. Works for a running job (any number of
+    viewers, attached at any time) and for a finished one (replayed from
+    the job history)."""
     job = get_job(job_id)
-    if job is None:
+    if job is None and not await asyncio.to_thread(get_store().job_exists, job_id):
         raise HTTPException(status_code=404, detail="Unknown job id.")
 
     async def event_source():
-        while True:
-            event = await job.queue.get()
-            yield f"data: {json.dumps(event)}\n\n"
-            if event.get("event") == "done":
-                break
+        if job is not None:
+            async for event in job.stream():
+                yield _sse(event)
+        else:
+            for event in await asyncio.to_thread(get_store().get_events, job_id):
+                yield _sse(event)
 
     return StreamingResponse(event_source(), media_type="text/event-stream")
 
