@@ -254,6 +254,34 @@ def build_snapshot(req: TranscribeRequest, files: list[dict]) -> dict:
     }
 
 
+@app.get("/api/jobs")
+async def api_list_jobs():
+    """Every kept job (the 50 most recent), newest first -- the Job
+    Explorer table. `running_count` lets the page show the cap."""
+    jobs_list = await asyncio.to_thread(get_store().list_jobs)
+    return {"jobs": jobs_list, "running_count": len(running_job_ids()), "max_running": MAX_RUNNING_JOBS}
+
+
+# Declared before /api/jobs/{job_id} so "running" isn't read as a job id.
+@app.get("/api/jobs/running")
+def api_running_jobs():
+    """Cheap poll for the navigation badge."""
+    ids = running_job_ids()
+    return {"count": len(ids), "ids": ids, "max": MAX_RUNNING_JOBS}
+
+
+@app.get("/api/jobs/{job_id}")
+async def api_get_job(job_id: str):
+    """One job's snapshot (what it was run with), steps table, status and
+    result -- everything the main page needs to show it, except the
+    event log, which comes from /stream."""
+    job = await asyncio.to_thread(get_store().get_job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown job id.")
+    job["live"] = get_job(job_id) is not None
+    return job
+
+
 def _sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
