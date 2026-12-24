@@ -857,6 +857,7 @@ async def run_job_safe(job: Job, *args, **kwargs) -> None:
     except Exception as exc:  # noqa: BLE001 -- deliberately broad, see docstring
         logger = get_job_logger(job.id)
         logger.exception("Job %s crashed unexpectedly", job.id)
+        job.crashed = True  # so the job history records it as failed, not completed
         job.emit({"event": "log", "text": f"Job failed unexpectedly: {_friendly_error(exc)}", "fail": True})
         job.emit({
             "event": "done",

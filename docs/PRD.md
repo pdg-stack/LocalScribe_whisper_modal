@@ -118,6 +118,36 @@ only), streaming/live audio.
   "Cancelling…" can take a few seconds to settle while Cleanup finishes,
   even though the step that was actually running stopped immediately.
 
+### 4.4a Job history, Job Explorer and parallel jobs
+- **Job history.** Every job is recorded in a local SQLite file
+  (`job_history.db`, gitignored): a snapshot of what it was run with
+  (folder, selected files with sizes, options, steps estimate — never any
+  token), its status, timings and result counts, and every event it
+  emitted. The 50 most recent jobs are kept; a running job is never
+  pruned. A job still marked running when the server starts belongs to a
+  previous process and is marked **Interrupted**.
+- **Statuses:** Running, Completed, Completed with failures, Cancelled,
+  Failed, Interrupted. Interrupted and Cancelled jobs are not running.
+- **Job Explorer page** (`/jobs.html`): table, newest first — Job ID, date,
+  status, file count, size (GB), a summary (succeeded/failed/skipped,
+  model, execution, cost) and duration. Refreshes while any job runs.
+- **Job view** (`/?job=<id>`): the Home page shows the job's snapshot
+  (folder, selected files, options) read-only, its steps table, progress
+  bar and full log, rebuilt by replaying the job's events. A running job
+  continues live and can be cancelled. **New job** returns to a blank form.
+- **Navigation:** a top bar on both pages (Home, Job Explorer) with a live
+  "N of 3 running" badge.
+- **Parallel jobs:** at most **3** running at once, local and Modal.com
+  counted together. Begin with 3 running is refused (HTTP 429) and shows a
+  dialog with **View All Jobs** and **Close**. Sleep prevention is
+  reference-counted so the PC stays awake until the last job ends.
+- **Same-file guard:** two running jobs may not work on the same file.
+  Files collide when they share folder and base name (extraction and
+  outputs are written next to the source under that name), compared
+  case-insensitively on Windows. Preview lists every selected file already
+  held by a running job (with a link to that job) and withholds Begin until
+  they are removed from the selection; the server enforces this too (HTTP 409).
+
 ### 4.5 Per-file pipeline
 1. Extract audio via ffmpeg to a 16kHz mono WAV (same basename/folder as
    source), skipped for files that are already audio.
@@ -172,7 +202,9 @@ windows with a 0.5 probability threshold.
 
 ## 5. Non-functional requirements
 - No build step for the frontend (plain HTML/CSS/JS) — keeps the app
-  simple to run (`pip install` + `uvicorn`) with nothing else to install.
+  simple to run (`uv sync` + `uvicorn`) with nothing else to install.
+  Dependencies are managed with `uv` (`pyproject.toml` + `uv.lock`); `av`
+  is pinned below 19 because `faster-whisper` 1.2.x is incompatible with it.
 - No secrets committed to the repo — `user_prefs.json` is gitignored.
   Modal credentials *are* written there in plaintext (see 4.3), at the
   user's request, for convenience; never transmitted anywhere but Modal.

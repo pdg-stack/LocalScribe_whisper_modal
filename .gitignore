@@ -17,3 +17,9 @@ rtf_calibration.json
 
 # Downloaded Whisper weights (local execution)
 models/
+
+# Separate dev environment used while the app server holds .venv open
+.venv-dev/
+
+# Job history database (private runtime data)
+job_history.db*

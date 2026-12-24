@@ -639,3 +639,185 @@ body {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ---------- Navigation bar + Job Explorer ---------- */
+
+.page--wide {
+  max-width: 1200px;
+}
+
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-link {
+  color: var(--text-dim);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+.nav-link:hover {
+  color: var(--text);
+}
+
+.nav-link.active {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.running-badge {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.running-badge[hidden] {
+  display: none;
+}
+
+/* All three slots in use: the next Begin will be refused. */
+.running-badge.at-cap {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.jobs-table[hidden] {
+  display: none;
+}
+
+.jobs-table th,
+.jobs-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.jobs-table th {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.jobs-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.jobs-table .summary-cell {
+  min-width: 220px;
+}
+
+.job-row {
+  cursor: pointer;
+}
+
+.job-row:hover,
+.job-row:focus-visible {
+  background: rgba(var(--accent-rgb), 0.08);
+  outline: none;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+}
+
+.status-badge--running { color: var(--accent); }
+.status-badge--ok { color: var(--success); }
+.status-badge--warning { color: var(--warning); }
+.status-badge--fail { color: var(--fail); }
+.status-badge--neutral { color: var(--text-dim); }
+
+/* "Viewing job ..." bar shown on the Home page when a past/running job is open */
+.job-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.job-banner[hidden] {
+  display: none;
+}
+
+.job-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Preview: files that another running job is already processing */
+.conflict-warning {
+  border: 1px solid var(--warning);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.conflict-warning[hidden] {
+  display: none;
+}
+
+.conflict-warning strong {
+  color: var(--warning);
+}
+
+.conflict-warning p {
+  margin: 6px 0;
+}
+
+.conflict-warning ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.modal-dialog--warning h2 {
+  color: var(--warning);
+}
+
+.password-field[hidden] {
+  display: none;
+}
+
+/* Links inside warning/banner boxes: the browser default blue is unreadable on dark backgrounds. */
+.conflict-warning a,
+.job-banner a:not(.btn) {
+  color: var(--accent);
+}

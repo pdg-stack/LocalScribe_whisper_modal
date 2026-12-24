@@ -39,6 +39,9 @@ class FileRef(BaseModel):
     path: str
     type: str  # "video" | "audio"
     duration_sec: float
+    # Real size on disk, sent by the frontend (it already has it from the
+    # scan) so the Job Explorer can show how much data a job processed.
+    size_bytes: int | None = None
 
 
 class TranscribeRequest(BaseModel):

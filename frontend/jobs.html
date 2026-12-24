@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalScribe — Job Explorer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="page page--wide">
+    <div id="top-nav"></div>
+
+    <header class="app-header">
+      <h1>Job Explorer</h1>
+      <p class="subtitle">Every recent job, newest first. Select one to open it on the Home page &mdash; a running job keeps updating live.</p>
+    </header>
+
+    <section class="card">
+      <p id="jobs-status" class="status" hidden></p>
+      <p id="jobs-empty" class="hint" hidden>No jobs yet. Start one from the Home page and it will appear here.</p>
+      <div class="table-scroll">
+        <table class="jobs-table" id="jobs-table" hidden>
+          <thead>
+            <tr>
+              <th>Job ID</th>
+              <th>Date</th>
+              <th>Status</th>
+              <th class="num">Files</th>
+              <th class="num">Size</th>
+              <th>Summary</th>
+              <th class="num">Duration</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-table-body"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="jobs-footnote" hidden>The 50 most recent jobs are kept.</p>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="jobs.js"></script>
+</body>
+</html>
