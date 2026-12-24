@@ -37,36 +37,38 @@ either on your own machine (CPU) or on [Modal.com](https://modal.com) GPUs.
 
 ## Setup
 
-1. **Isolated virtual environment** (never install into system Python):
+1. **Install uv and sync the environment** (never install into system
+   Python). `uv` reads `pyproject.toml` / `uv.lock`, creates `.venv`, and
+   installs the pinned Python 3.12 and every dependency in one step:
 
    ```bash
-   uv venv --python 3.12 .venv
+   uv sync
    ```
 
    Python 3.12 is pinned deliberately — `ctranslate2`/`faster-whisper`
    wheel availability for very recent Python releases isn't guaranteed,
-   and `uv` will fetch 3.12 automatically if it isn't already installed.
-   No `uv`? Use any Python 3.12 interpreter with `python -m venv .venv`
-   instead.
+   and `uv` fetches 3.12 automatically if it isn't already installed.
 
 2. **ffmpeg** must be on `PATH` (provides both `ffmpeg` and `ffprobe`).
    `scoop install ffmpeg`, `choco install ffmpeg`, or see
    [ffmpeg.org/download](https://ffmpeg.org/download.html).
 
-3. **Install dependencies** into the venv:
+3. **Run it**:
 
    ```bash
-   .venv\Scripts\activate
-   pip install -r requirements.txt
+   uv run uvicorn backend.main:app
    ```
 
-4. **Run it**:
+   Then open `http://localhost:8000`. (Or double-click `LocalScribe.bat`.)
+
+4. **Run the tests** (dev dependencies are installed by `uv sync`):
 
    ```bash
-   uvicorn backend.main:app --reload
+   uv run pytest
    ```
 
-   Then open `http://localhost:8000`.
+   Add a dependency with `uv add <pkg>` (or `uv add --dev <pkg>` for
+   test/lint tools); never edit the dependency lists by hand.
 
 ## Using it
 
