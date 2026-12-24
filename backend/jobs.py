@@ -14,13 +14,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import AsyncIterator
 
 from backend.job_store import get_store
 
 logger = logging.getLogger(__name__)
+
+# At most this many jobs run at once (local and Modal.com together).
+MAX_RUNNING_JOBS = 3
 
 # Statuses a job can end with (plus "running" while it lives, and
 # "interrupted" which only the store sets, at server start).
@@ -62,6 +67,9 @@ class Job:
     fatal: bool = False    # a fatal_error event was emitted
     crashed: bool = False  # set by run_job_safe when the pipeline itself raised
     status: str = "running"
+    # file_key() of every file this job works on -- what the same-file
+    # guard compares against (see find_file_conflicts).
+    file_keys: dict[str, str] = field(default_factory=dict)  # key -> path shown to the user
     # Captured in create_job() (called from the async route handler, so a
     # loop is always running then) -- emit() is called both from run_job
     # itself (on the loop) and, far more often, from the worker threads
@@ -135,6 +143,9 @@ def create_job(snapshot: dict, phases: dict) -> Job:
     `snapshot` and `phases` are what the Job Explorer later shows; the
     snapshot must not contain secrets."""
     job = Job(id=str(uuid.uuid4()))
+    job.file_keys = {
+        file_key(snapshot["folder_path"], f["path"]): f["path"] for f in snapshot.get("files", [])
+    }
     job._loop = asyncio.get_running_loop()
     _jobs[job.id] = job
     job._persist(get_store().create_job, job.id, snapshot, phases)
@@ -151,6 +162,40 @@ def running_job_ids() -> list[str]:
     """Ids of jobs executing right now in this server process, local and
     Modal.com alike (oldest first)."""
     return [j.id for j in _jobs.values() if not j.finished]
+
+
+def file_key(folder_path: str, rel_path: str) -> str:
+    """Identity of a file for the same-file guard.
+
+    The extension is dropped on purpose: extraction and outputs are written
+    next to the source file under its *name stem* (clip.mp4 and clip.mp3
+    both produce clip.wav and clip.txt), so two jobs touching either would
+    overwrite each other. normcase makes the comparison case-insensitive
+    and slash-agnostic on Windows (a no-op elsewhere).
+    """
+    full = os.path.normpath(Path(folder_path) / rel_path)
+    stem = os.path.splitext(full)[0]
+    return os.path.normcase(stem)
+
+
+def find_file_conflicts(folder_path: str, rel_paths: list[str]) -> list[dict]:
+    """Which of these files are already held by a running job.
+
+    Returns [{"path": <the file as selected>, "job_id": <running job>}],
+    one entry per conflicting file, in the order given.
+    """
+    holders: dict[str, str] = {}
+    for job in _jobs.values():
+        if job.finished:
+            continue
+        for key in job.file_keys:
+            holders.setdefault(key, job.id)
+    conflicts = []
+    for rel in rel_paths:
+        job_id = holders.get(file_key(folder_path, rel))
+        if job_id is not None:
+            conflicts.append({"path": rel, "job_id": job_id})
+    return conflicts
 
 
 def request_cancel(job_id: str) -> bool:

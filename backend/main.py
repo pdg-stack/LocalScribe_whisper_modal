@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import (
@@ -21,7 +21,7 @@ from backend.config import (
 from backend.estimator import UploadSizeExceededError, aggregate_phases, compute_steps
 from backend.ffmpeg_utils import FfmpegNotFoundError
 from backend.job_store import get_store
-from backend.jobs import create_job, get_job, request_cancel
+from backend.jobs import MAX_RUNNING_JOBS, create_job, find_file_conflicts, get_job, request_cancel, running_job_ids
 from backend.models import PreferencesModel, PreviewRequest, ScanRequest, TranscribeRequest
 from backend.pipeline import run_job_safe
 from backend.scanner import FolderNotFoundError, scan_folder
@@ -183,7 +183,10 @@ def api_preview(req: PreviewRequest):
     phases = aggregate_phases(steps, req.execution, req.cleanup)
     total_sec = sum(p["sec"] for p in phases)
     total_cost = sum(p["cost"] for p in phases)
-    return {"phases": phases, "total": {"sec": total_sec, "cost": total_cost}}
+    # Files another running job is already working on. The frontend lists
+    # them and withholds Begin until they are removed from the selection.
+    conflicts = find_file_conflicts(req.folder_path, [f["path"] for f in files])
+    return {"phases": phases, "total": {"sec": total_sec, "cost": total_cost}, "conflicts": conflicts}
 
 
 @app.post("/api/transcribe")
@@ -203,6 +206,25 @@ async def api_transcribe(req: TranscribeRequest):
     except UploadSizeExceededError as e:
         raise HTTPException(status_code=400, detail=str(e))
     phases = aggregate_phases(steps, req.execution, req.cleanup)
+
+    # The cap and same-file checks run with no `await` between them and
+    # create_job() below, so on the single event loop two simultaneous
+    # requests can never both pass the check and then both start.
+    running = running_job_ids()
+    if len(running) >= MAX_RUNNING_JOBS:
+        return JSONResponse(status_code=429, content={
+            "detail": f"{len(running)} jobs are already running (the limit is {MAX_RUNNING_JOBS}). "
+                      "Wait for one to finish, then start this job.",
+            "running_job_ids": running,
+        })
+    conflicts = find_file_conflicts(req.folder_path, [f["path"] for f in files])
+    if conflicts:
+        return JSONResponse(status_code=409, content={
+            "detail": f"{len(conflicts)} selected file(s) are already being processed by a running job. "
+                      "Remove them from the selection to continue.",
+            "conflicts": conflicts,
+        })
+
     job = create_job(
         build_snapshot(req, files),
         {"phases": phases, "total": {"sec": sum(p["sec"] for p in phases), "cost": sum(p["cost"] for p in phases)}},
