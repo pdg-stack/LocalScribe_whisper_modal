@@ -17,6 +17,7 @@ LocalScribe_whisper_modal/
 │   │                         same-file guard (file_key / find_file_conflicts), status rules
 │   ├── job_store.py          SQLite job history (job_history.db): jobs + job_events tables,
 │   │                         pruning to 50, "interrupted" marking at startup
+│   ├── legacy_import.py      one-time import of jobs from old logs/*.jsonl into the history
 │   ├── pipeline.py           phase-wise job runner (extract → setup → upload → transcribe → cleanup)
 │   ├── estimator.py          per-phase time/cost estimates for Preview
 │   ├── calibration.py        learns real speed (RTF) from past runs to improve estimates
@@ -43,6 +44,7 @@ LocalScribe_whisper_modal/
 │   ├── test_parallel_guards.py  3-job cap, same-file conflicts, HTTP 429/409
 │   ├── test_jobs_api.py      /api/jobs, /running, /{id}
 │   ├── test_stream_endpoint.py  /stream live + replay + interrupted
+│   ├── test_legacy_import.py importing old logs (parsing, interrupted, idempotent)
 │   └── test_sleep_guard.py   reference counting
 └── docs/
     ├── PRD.md                product requirements
