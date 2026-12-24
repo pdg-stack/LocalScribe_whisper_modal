@@ -821,3 +821,8 @@ a.btn {
 .job-banner a:not(.btn) {
   color: var(--accent);
 }
+
+.job-banner-meta {
+  flex-basis: 100%;
+  margin: 0;
+}

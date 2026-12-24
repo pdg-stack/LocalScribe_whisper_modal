@@ -130,11 +130,13 @@ only), streaming/live audio.
   Failed, Interrupted. Interrupted and Cancelled jobs are not running.
 - **Job Explorer page** (`/jobs.html`): table, newest first — Job ID, date,
   status, file count, size (GB), a summary (succeeded/failed/skipped,
-  model, execution, cost) and duration. Refreshes while any job runs.
-- **Job view** (`/?job=<id>`): the Home page shows the job's snapshot
-  (folder, selected files, options) read-only, its steps table, progress
-  bar and full log, rebuilt by replaying the job's events. A running job
-  continues live and can be cancelled. **New job** returns to a blank form.
+  model, execution), cost (real cost of finished Modal.com jobs; "—" for
+  local, running or interrupted jobs) and duration. Refreshes while any job runs.
+- **Job details page** (`/job.html?id=<id>`, part of the Job Explorer tab,
+  with a **← Back to Job Explorer** button): the job's snapshot (folder,
+  selected files, options) read-only, its steps table, progress bar and
+  full log, rebuilt by replaying the job's events. A running job
+  continues live and can be cancelled. Old `/?job=<id>` links redirect here.
 - **Navigation:** a top bar on both pages (Home, Job Explorer) with a live
   "N of 3 running" badge.
 - **Parallel jobs:** at most **3** running at once, local and Modal.com

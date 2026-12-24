@@ -81,8 +81,16 @@ function idCell(job) {
   return cell;
 }
 
+// Real cost of a finished Modal.com job. Local jobs cost nothing, and a
+// running or interrupted job has no final figure yet -- all shown as "—".
+function costText(job) {
+  const r = job.result;
+  if (job.execution !== "modal" || !r || typeof r.total_cost !== "number") return "—";
+  return formatCost(r.total_cost);
+}
+
 function openJob(id) {
-  window.location.href = `/?job=${encodeURIComponent(id)}`;
+  window.location.href = `/job.html?id=${encodeURIComponent(id)}`;
 }
 
 function renderJobs(jobs) {
@@ -109,6 +117,7 @@ function renderJobs(jobs) {
       td(String(job.file_count), "num"),
       td(job.total_bytes ? formatGB(job.total_bytes) : "—", "num"), // 0 = not recorded (jobs imported from old logs)
       summaryCell(job),
+      td(costText(job), "num"),
       td(dur === null ? "—" : formatDuration(dur), "num"),
     );
     jobsTableBody.appendChild(tr);
