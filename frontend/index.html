@@ -8,10 +8,22 @@
 </head>
 <body>
   <main class="page">
+    <div id="top-nav"></div>
+
     <header class="app-header">
       <h1>LocalScribe</h1>
       <p class="subtitle">Transcribe local audio &amp; video files with Whisper — locally or on Modal.com</p>
     </header>
+
+    <!-- Shown only when a job from the Job Explorer is open (/?job=<id>) -->
+    <section class="card job-banner" id="job-view-banner" hidden>
+      <div class="job-banner-main">
+        <span>Viewing job <code id="job-view-id"></code></span>
+        <span id="job-view-status"></span>
+        <span class="hint" id="job-view-meta"></span>
+      </div>
+      <a class="btn btn-primary" href="/">New job</a>
+    </section>
 
     <!-- Step 1: Folder -->
     <section class="card" id="folder-step">
@@ -147,6 +159,11 @@
       <button id="preview-btn" class="btn btn-secondary" disabled>Preview</button>
 
       <div id="preview-panel" class="preview-panel" hidden>
+        <div id="preview-conflicts" class="conflict-warning" hidden>
+          <strong>Some selected files are already being processed by a running job.</strong>
+          <p>Remove them from your selection (untick them above), then click Preview again. Begin stays hidden until none are left.</p>
+          <ul id="preview-conflicts-list"></ul>
+        </div>
         <p class="summary-line" id="preview-selection-summary"></p>
         <table class="phase-table">
           <thead>
@@ -207,6 +224,20 @@
     </div>
   </div>
 
+  <!-- Job-limit dialog: shown when Begin is refused because the maximum
+       number of jobs is already running. -->
+  <div id="cap-dialog-overlay" class="modal-overlay" hidden>
+    <div class="modal-dialog modal-dialog--warning" role="alertdialog" aria-labelledby="cap-dialog-title" aria-describedby="cap-dialog-message">
+      <h2 id="cap-dialog-title">Too many jobs running</h2>
+      <p id="cap-dialog-message"></p>
+      <div class="modal-actions">
+        <button id="cap-dialog-close-btn" class="btn btn-secondary">Close</button>
+        <a id="cap-dialog-jobs-link" class="btn btn-primary" href="/jobs.html">View All Jobs</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

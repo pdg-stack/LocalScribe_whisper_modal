@@ -15,50 +15,16 @@ const GPU_OPTIONS = [
 ];
 const RECOMMENDED_GPU = "L4";
 
-// ---------- Formatting helpers ----------
-
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let val = bytes / 1024;
-  let i = 0;
-  while (val >= 1024 && i < units.length - 1) { val /= 1024; i++; }
-  return `${val.toFixed(1)} ${units[i]}`;
-}
-
-function formatDuration(totalSec) {
-  totalSec = Math.round(totalSec);
-  const s = totalSec % 60;
-  const totalMinutes = Math.floor(totalSec / 60);
-  const m = totalMinutes % 60;
-  const totalHours = Math.floor(totalMinutes / 60);
-  const h = totalHours % 24;
-  const totalDays = Math.floor(totalHours / 24);
-  const d = totalDays % 365;
-  const y = Math.floor(totalDays / 365);
-
-  // Escalates unit as the value grows so the string always stays short
-  // (two components max) and never needs to wrap in a table cell.
-  if (y > 0) return `${y}y ${d}d`;
-  if (totalDays > 0) return `${totalDays}d ${h}h`;
-  if (totalHours > 0) return `${h}h ${m}m`;
-  if (totalMinutes > 0) return `${m}m ${s}s`;
-  return `${s}s`;
-}
-
-function formatCount(n) {
-  const units = [{ v: 1e9, s: "B" }, { v: 1e6, s: "M" }, { v: 1e3, s: "K" }];
-  for (const u of units) {
-    if (n >= u.v) return `${(n / u.v).toFixed(1).replace(/\.0$/, "")}${u.s}`;
-  }
-  return `${n}`;
-}
-
-function formatCost(dollars) {
-  return `$${dollars.toFixed(2)}`;
-}
+// Formatters (formatBytes, formatDuration, ...) live in common.js, shared with
+// the Job Explorer page; common.js is loaded first (see index.html).
+initNav("home");
 
 // ---------- State ----------
+
+// Set while a job opened from the Job Explorer (/?job=<id>) is on screen:
+// the folder/selection/options sections then show that job's snapshot and
+// stay locked for good (see setPreRunSectionsLocked).
+let jobViewId = null;
 
 const state = {
   scanData: null,
@@ -590,6 +556,7 @@ document.querySelectorAll(".eye-toggle").forEach((btn) => {
 // the .job-locked CSS rule, not disabled here. ----------
 
 function setPreRunSectionsLocked(locked) {
+  if (jobViewId) locked = true; // a job opened from the Job Explorer is read-only, always
   [folderStep, selectionStep, optionsStep].forEach((el) => el.classList.toggle("job-locked", locked));
   const controls = [folderStep, selectionStep, optionsStep]
     .flatMap((el) => [...el.querySelectorAll("input, select, button")])
@@ -965,6 +932,8 @@ function forceFinalizeIncompletePhases() {
 function buildTranscribeRequest() {
   const files = selectedFilesInActiveScope().map((f) => ({
     path: f.path, type: f.type, duration_sec: f.duration_sec,
+    // Lets the Job Explorer show how much data a job processed.
+    size_bytes: f.size_bytes,
   }));
   const mode = currentExecutionMode();
   return {
@@ -986,6 +955,41 @@ function buildTranscribeRequest() {
     // container, not just for Modal execution.
     hf_token: hfTokenInput.value.trim() || null,
   };
+}
+
+// Draws the Steps table (one row per phase + a Total row) -- used by
+// Preview and when a past job is opened.
+function renderPhaseTable(phases, total) {
+  previewTableBody.innerHTML = "";
+  for (const p of phases) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><span class="phase-icon" data-phase="${p.name}"></span>${p.name}<span class="step-progress-suffix" data-phase="${p.name}"></span></td><td>${formatDuration(p.sec)}</td><td>${formatCost(p.cost)}</td>`;
+    previewTableBody.appendChild(tr);
+  }
+  const totalRow = document.createElement("tr");
+  totalRow.innerHTML = `<td><strong>Total</strong></td><td><strong>${formatDuration(total.sec)}</strong></td><td><strong>${formatCost(total.cost)}</strong></td>`;
+  previewTableBody.appendChild(totalRow);
+}
+
+const previewConflicts = document.getElementById("preview-conflicts");
+const previewConflictsList = document.getElementById("preview-conflicts-list");
+
+// Lists the selected files that a running job is already processing, each
+// with a link to that job. Built with DOM methods: file names are
+// arbitrary text and must never be read as markup.
+function renderConflicts(conflicts) {
+  previewConflictsList.innerHTML = "";
+  previewConflicts.hidden = conflicts.length === 0;
+  for (const c of conflicts) {
+    const li = document.createElement("li");
+    const code = document.createElement("code");
+    code.textContent = c.path;
+    const link = document.createElement("a");
+    link.href = `/?job=${encodeURIComponent(c.job_id)}`;
+    link.textContent = `job ${shortJobId(c.job_id)}`;
+    li.append(code, " — in ", link);
+    previewConflictsList.appendChild(li);
+  }
 }
 
 previewBtn.addEventListener("click", async () => {
@@ -1011,20 +1015,14 @@ previewBtn.addEventListener("click", async () => {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail || `Preview failed (HTTP ${res.status})`);
     }
-    const { phases, total } = await res.json();
+    const { phases, total, conflicts } = await res.json();
 
-    previewTableBody.innerHTML = "";
-    for (const p of phases) {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<td><span class="phase-icon" data-phase="${p.name}"></span>${p.name}<span class="step-progress-suffix" data-phase="${p.name}"></span></td><td>${formatDuration(p.sec)}</td><td>${formatCost(p.cost)}</td>`;
-      previewTableBody.appendChild(tr);
-    }
-    const totalRow = document.createElement("tr");
-    totalRow.innerHTML = `<td><strong>Total</strong></td><td><strong>${formatDuration(total.sec)}</strong></td><td><strong>${formatCost(total.cost)}</strong></td>`;
-    previewTableBody.appendChild(totalRow);
-
+    renderPhaseTable(phases, total);
+    // Files another running job is already working on: listed, and Begin
+    // is withheld until the user removes them from the selection.
+    renderConflicts(conflicts || []);
     previewPanel.hidden = false;
-    beginRow.hidden = false;
+    beginRow.hidden = (conflicts || []).length > 0;
   } catch (err) {
     previewSelectionSummary.textContent = err.message || "Could not compute a preview.";
   } finally {
@@ -1054,8 +1052,11 @@ let activeProgressStep = null;
 let activeProgressLine = null;
 let activeProgressBaseText = "";
 
-beginBtn.addEventListener("click", async () => {
-  setPreRunSectionsLocked(true);
+// ---------- Begin: start a job, then follow its event stream ----------
+
+// Everything about a run's screen that must start clean -- shared by a
+// freshly started job and by opening a job from the Job Explorer.
+function resetRunPanel() {
   runStep.hidden = false;
   diagnosticsStep.hidden = true;
   logBox.innerHTML = "";
@@ -1063,12 +1064,12 @@ beginBtn.addEventListener("click", async () => {
   progressPercentLabel.textContent = "0%";
   cancelBtn.disabled = false;
   cancelBtn.textContent = "Cancel";
-  beginBtn.disabled = true;
   hideFatalErrorDialog();
   hideJobIdDisplay();
+}
 
-  const req = buildTranscribeRequest();
-  const expected = computeExpectedPhaseCounts(req.files, req.execution, req.cleanup);
+function resetPhaseTracking(files, execution, cleanup) {
+  const expected = computeExpectedPhaseCounts(files, execution, cleanup);
   phaseStatus = {};
   stepPercentText = {};
   for (const [name, expectedCount] of Object.entries(expected)) {
@@ -1084,153 +1085,231 @@ beginBtn.addEventListener("click", async () => {
   activeProgressStep = null;
   activeProgressLine = null;
   activeProgressBaseText = "";
+}
 
+function finishJobStream() {
+  if (activeEventSource) activeEventSource.close();
+  activeEventSource = null;
+  activeJobId = null;
+}
+
+// One event from a job's stream. The same code paints a live run and a
+// replay of a finished one -- the server sends a job's events from the
+// beginning either way (see backend/jobs.py), so a reopened job ends up
+// on exactly the screen the live run had.
+function handleJobEvent(event) {
+  if (event.event === "log") {
+    const line = addLogLine(event.text, !!event.fail);
+    activeProgressStep = event.step;
+    activeProgressLine = line;
+    activeProgressBaseText = event.text;
+  } else if (event.event === "fatal_error") {
+    // A job-ending error distinct from any single file/step failing
+    // (e.g. the batch's real upload size exceeds Modal.com's limit,
+    // checked right after Audio Extraction produces real file sizes)
+    // -- already shown in the log above via its own "log" event;
+    // this additionally surfaces it as a dialog over the page, since
+    // it means the whole job is being abandoned, not just one file.
+    showFatalErrorDialog(event.text);
+  } else if (event.event === "audio_extraction_summary") {
+    // Fires once, right after the whole Audio Extraction phase has
+    // finished (or immediately, for an audio-only batch that never
+    // extracted anything) -- replaces that row's now-cleared "(NN%)"
+    // with the real total size of what's actually about to be
+    // uploaded/transcribed.
+    stepPercentText["Audio Extraction"] = ` (${formatBytes(event.total_bytes)})`;
+    updateStepSuffix("Audio Extraction");
+  } else if (event.event === "step_progress") {
+    // step_progress arrives for Audio Extraction, Upload, and
+    // Transcription (see pipeline.py). Two different numbers for two
+    // different audiences: the Steps table has one row per phase for
+    // the *whole batch*, so it shows batch_percent (a continuous
+    // 0->100% sweep across every file in that phase); the scrolling
+    // log is file-by-file, so its line shows percent (this file only,
+    // correctly resetting to 0% per file) -- and only updates if it's
+    // still the most recently logged step (guards against a stray
+    // late event after the pipeline has already moved on).
+    stepPercentText[event.step] = ` (${event.batch_percent}%)`;
+    updateStepSuffix(event.step);
+    if (event.step === activeProgressStep && activeProgressLine) {
+      activeProgressLine.textContent = `${activeProgressBaseText} (${event.percent}%)`;
+    }
+  } else if (event.event === "step_start") {
+    const st = phaseStatus[event.step];
+    if (st && st.doneCount + st.failedCount + st.skippedCount + st.cancelledCount < st.expectedCount) {
+      setPhaseIcon(event.step, "spinner");
+    }
+    // Shows "0 / N" the instant the phase starts, for phases that never
+    // get a step_progress event of their own.
+    updateStepSuffix(event.step);
+  } else if (event.event === "step_done") {
+    const st = phaseStatus[event.step];
+    if (st) {
+      st.doneCount++;
+      finalizePhaseIfComplete(event.step);
+    }
+    // A clean finish across every file in the phase doesn't need the
+    // suffix anymore -- only a phase interrupted by a failure/
+    // cancellation (below) keeps it, as a record of how far it got.
+    // Still short of every file, though: update in place (advances
+    // the "done / total" count) rather than clearing, so the row
+    // doesn't flicker blank between one file finishing and the next
+    // one's progress arriving.
+    if (isPhaseCleanlyDone(event.step)) {
+      stepPercentText[event.step] = "";
+      setStepProgressSuffix(event.step, "");
+    } else {
+      updateStepSuffix(event.step);
+    }
+    if (event.step === activeProgressStep) activeProgressLine = null;
+  } else if (event.event === "step_failed") {
+    const st = phaseStatus[event.step];
+    if (st) {
+      st.failedCount++;
+      finalizePhaseIfComplete(event.step);
+    }
+    updateStepSuffix(event.step); // advances "done / total"; retained, never cleared
+    if (event.step === activeProgressStep) activeProgressLine = null;
+  } else if (event.event === "step_cancelled") {
+    // This phase was itself interrupted mid-flight for this file --
+    // distinct from step_skipped below (a file cascade-skipped
+    // because an *earlier* phase already failed it, which says
+    // nothing bad about THIS phase). paintPhaseFromCounts (via
+    // finalizePhaseIfComplete) always shows a phase with any
+    // cancellation as interrupted, never as a clean success.
+    const st = phaseStatus[event.step];
+    if (st) {
+      st.cancelledCount++;
+      finalizePhaseIfComplete(event.step);
+    }
+    updateStepSuffix(event.step);
+    if (event.step === activeProgressStep) activeProgressLine = null;
+  } else if (event.event === "step_skipped") {
+    const st = phaseStatus[event.step];
+    if (st) {
+      st.skippedCount++;
+      finalizePhaseIfComplete(event.step);
+    }
+    updateStepSuffix(event.step);
+    if (event.step === activeProgressStep) activeProgressLine = null;
+  } else if (event.event === "progress") {
+    progressBar.value = event.percent;
+    progressPercentLabel.textContent = `${event.percent}%`;
+  } else if (event.event === "done") {
+    finishJobStream();
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.disabled = true;
+    beginBtn.disabled = false;
+    setPreRunSectionsLocked(false);
+    forceFinalizeIncompletePhases();
+    showDiagnostics(event);
+    refreshJobBanner();
+  } else if (event.event === "interrupted") {
+    // Only ever replayed for a job whose server stopped mid-run (see
+    // JobStore.mark_interrupted) -- there is no "done" event or result.
+    finishJobStream();
+    cancelBtn.disabled = true;
+    beginBtn.disabled = false;
+    setPreRunSectionsLocked(false);
+    forceFinalizeIncompletePhases();
+    // The step that was in flight when the server died never got a
+    // step_done/failed/cancelled event, so its spinner would spin forever.
+    previewTableBody.querySelectorAll(".phase-icon--spinner").forEach((el) => setPhaseIcon(el.dataset.phase, "failed"));
+    addLogLine(event.text, true);
+    refreshJobBanner();
+  }
+}
+
+function startJobStream(jobId) {
+  activeJobId = jobId;
+  const es = new EventSource(`/api/jobs/${jobId}/stream`);
+  activeEventSource = es;
+  es.onmessage = (msg) => handleJobEvent(JSON.parse(msg.data));
+  es.onerror = () => {
+    es.close();
+    activeEventSource = null;
+    activeJobId = null;
+    cancelBtn.disabled = true;
+    beginBtn.disabled = false;
+    setPreRunSectionsLocked(false);
+    forceFinalizeIncompletePhases();
+    addLogLine("Lost connection to the server.", true);
+  };
+}
+
+// ---------- "Too many jobs" / "files in use" dialog ----------
+
+const capDialogOverlay = document.getElementById("cap-dialog-overlay");
+const capDialogTitle = document.getElementById("cap-dialog-title");
+const capDialogMessage = document.getElementById("cap-dialog-message");
+const capDialogJobsLink = document.getElementById("cap-dialog-jobs-link");
+const capDialogCloseBtn = document.getElementById("cap-dialog-close-btn");
+
+function showBlockedDialog(title, message, { showJobsLink = true } = {}) {
+  capDialogTitle.textContent = title;
+  capDialogMessage.textContent = message;
+  capDialogJobsLink.hidden = !showJobsLink;
+  capDialogOverlay.hidden = false;
+  capDialogCloseBtn.focus();
+}
+
+function hideBlockedDialog() {
+  capDialogOverlay.hidden = true;
+}
+
+capDialogCloseBtn.addEventListener("click", hideBlockedDialog);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !capDialogOverlay.hidden) hideBlockedDialog();
+});
+
+beginBtn.addEventListener("click", async () => {
+  beginBtn.disabled = true;
+  const req = buildTranscribeRequest();
+
+  let res;
+  let body = {};
   try {
-    const res = await fetch("/api/transcribe", {
+    res = await fetch("/api/transcribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.detail || `Could not start the job (HTTP ${res.status})`);
-    }
-    const { job_id } = await res.json();
-    activeJobId = job_id;
-    showJobIdDisplay(job_id);
-
-    const es = new EventSource(`/api/jobs/${job_id}/stream`);
-    activeEventSource = es;
-    es.onmessage = (msg) => {
-      const event = JSON.parse(msg.data);
-      if (event.event === "log") {
-        const line = addLogLine(event.text, !!event.fail);
-        activeProgressStep = event.step;
-        activeProgressLine = line;
-        activeProgressBaseText = event.text;
-      } else if (event.event === "fatal_error") {
-        // A job-ending error distinct from any single file/step failing
-        // (e.g. the batch's real upload size exceeds Modal.com's limit,
-        // checked right after Audio Extraction produces real file sizes)
-        // -- already shown in the log above via its own "log" event;
-        // this additionally surfaces it as a dialog over the page, since
-        // it means the whole job is being abandoned, not just one file.
-        showFatalErrorDialog(event.text);
-      } else if (event.event === "audio_extraction_summary") {
-        // Fires once, right after the whole Audio Extraction phase has
-        // finished (or immediately, for an audio-only batch that never
-        // extracted anything) -- replaces that row's now-cleared "(NN%)"
-        // with the real total size of what's actually about to be
-        // uploaded/transcribed.
-        stepPercentText["Audio Extraction"] = ` (${formatBytes(event.total_bytes)})`;
-        updateStepSuffix("Audio Extraction");
-      } else if (event.event === "step_progress") {
-        // step_progress arrives for Audio Extraction, Upload, and
-        // Transcription (see pipeline.py). Two different numbers for two
-        // different audiences: the Steps table has one row per phase for
-        // the *whole batch*, so it shows batch_percent (a continuous
-        // 0->100% sweep across every file in that phase); the scrolling
-        // log is file-by-file, so its line shows percent (this file only,
-        // correctly resetting to 0% per file) -- and only updates if it's
-        // still the most recently logged step (guards against a stray
-        // late event after the pipeline has already moved on).
-        stepPercentText[event.step] = ` (${event.batch_percent}%)`;
-        updateStepSuffix(event.step);
-        if (event.step === activeProgressStep && activeProgressLine) {
-          activeProgressLine.textContent = `${activeProgressBaseText} (${event.percent}%)`;
-        }
-      } else if (event.event === "step_start") {
-        const st = phaseStatus[event.step];
-        if (st && st.doneCount + st.failedCount + st.skippedCount + st.cancelledCount < st.expectedCount) {
-          setPhaseIcon(event.step, "spinner");
-        }
-        // Shows "0 / N" the instant the phase starts, for Download
-        // Transcript to Local in particular -- it never gets a
-        // step_progress event of its own (it has nothing to report
-        // progress on), so without this its file-count suffix would only
-        // ever appear starting from its *second* file.
-        updateStepSuffix(event.step);
-      } else if (event.event === "step_done") {
-        const st = phaseStatus[event.step];
-        if (st) {
-          st.doneCount++;
-          finalizePhaseIfComplete(event.step);
-        }
-        // A clean finish across every file in the phase doesn't need the
-        // suffix anymore -- only a phase interrupted by a failure/
-        // cancellation (below) keeps it, as a record of how far it got.
-        // Still short of every file, though: update in place (advances
-        // the "done / total" count) rather than clearing, so the row
-        // doesn't flicker blank between one file finishing and the next
-        // one's progress arriving.
-        if (isPhaseCleanlyDone(event.step)) {
-          stepPercentText[event.step] = "";
-          setStepProgressSuffix(event.step, "");
-        } else {
-          updateStepSuffix(event.step);
-        }
-        if (event.step === activeProgressStep) activeProgressLine = null;
-      } else if (event.event === "step_failed") {
-        const st = phaseStatus[event.step];
-        if (st) {
-          st.failedCount++;
-          finalizePhaseIfComplete(event.step);
-        }
-        updateStepSuffix(event.step); // advances "done / total"; retained, never cleared
-        if (event.step === activeProgressStep) activeProgressLine = null;
-      } else if (event.event === "step_cancelled") {
-        // This phase was itself interrupted mid-flight for this file --
-        // distinct from step_skipped below (a file cascade-skipped
-        // because an *earlier* phase already failed it, which says
-        // nothing bad about THIS phase). paintPhaseFromCounts (via
-        // finalizePhaseIfComplete) always shows a phase with any
-        // cancellation as interrupted, never as a clean success.
-        const st = phaseStatus[event.step];
-        if (st) {
-          st.cancelledCount++;
-          finalizePhaseIfComplete(event.step);
-        }
-        updateStepSuffix(event.step);
-        if (event.step === activeProgressStep) activeProgressLine = null;
-      } else if (event.event === "step_skipped") {
-        const st = phaseStatus[event.step];
-        if (st) {
-          st.skippedCount++;
-          finalizePhaseIfComplete(event.step);
-        }
-        updateStepSuffix(event.step);
-        if (event.step === activeProgressStep) activeProgressLine = null;
-      } else if (event.event === "progress") {
-        progressBar.value = event.percent;
-        progressPercentLabel.textContent = `${event.percent}%`;
-      } else if (event.event === "done") {
-        es.close();
-        activeEventSource = null;
-        activeJobId = null;
-        cancelBtn.textContent = "Cancel";
-        cancelBtn.disabled = true;
-        beginBtn.disabled = false;
-        setPreRunSectionsLocked(false);
-        forceFinalizeIncompletePhases();
-        showDiagnostics(event);
-      }
-    };
-    es.onerror = () => {
-      es.close();
-      activeEventSource = null;
-      activeJobId = null;
-      cancelBtn.disabled = true;
-      beginBtn.disabled = false;
-      setPreRunSectionsLocked(false);
-      forceFinalizeIncompletePhases();
-      addLogLine("Lost connection to the server.", true);
-    };
+    body = await res.json().catch(() => ({}));
   } catch (err) {
-    addLogLine(err.message || "Could not start the job.", true);
+    beginBtn.disabled = false;
+    showBlockedDialog("Could not start the job", "The LocalScribe server could not be reached.", { showJobsLink: false });
+    return;
+  }
+
+  if (res.status === 429) {
+    // The maximum number of jobs is already running -- nothing was
+    // started, so the page stays exactly as it was, ready to try again.
+    beginBtn.disabled = false;
+    showBlockedDialog("Too many jobs running", body.detail || "Wait for a running job to finish, then try again.");
+    return;
+  }
+  if (res.status === 409) {
+    // Another job grabbed one of these files after Preview ran.
+    beginBtn.disabled = false;
+    renderConflicts(body.conflicts || []);
+    previewPanel.hidden = false;
+    beginRow.hidden = true;
+    showBlockedDialog("Files already in use", body.detail || "Some selected files are in use by a running job.", { showJobsLink: true });
+    return;
+  }
+  if (!res.ok) {
+    resetRunPanel();
+    addLogLine(body.detail || `Could not start the job (HTTP ${res.status})`, true);
     cancelBtn.disabled = true;
     beginBtn.disabled = false;
-    setPreRunSectionsLocked(false);
+    return;
   }
+
+  setPreRunSectionsLocked(true);
+  resetRunPanel();
+  resetPhaseTracking(req.files, req.execution, req.cleanup);
+  showJobIdDisplay(body.job_id);
+  startJobStream(body.job_id);
 });
 
 cancelBtn.addEventListener("click", async () => {
@@ -1259,3 +1338,157 @@ function showDiagnostics(result) {
     <tr><td>Cost</td><td>${formatCost(result.total_cost)}</td><td>${formatCost(result.per_file_cost)}</td><td>${formatCost(result.per_minute_cost)}</td></tr>
   `;
 }
+
+// ---------- Job view: open a job from the Job Explorer (/?job=<id>) ----------
+//
+// The Home page is repopulated from the job's stored snapshot -- folder,
+// the exact files that were selected, the options -- plus its Steps table;
+// then the job's event stream is replayed from the start into the same
+// progress bar / log / Steps rows a live run uses. If the job is still
+// running the stream simply carries on live, and Cancel works.
+
+const jobViewBanner = document.getElementById("job-view-banner");
+const jobViewIdText = document.getElementById("job-view-id");
+const jobViewStatus = document.getElementById("job-view-status");
+const jobViewMeta = document.getElementById("job-view-meta");
+
+// Most file rows worth drawing; a job can hold thousands of files.
+const MAX_SNAPSHOT_FILE_ROWS = 500;
+
+function setJobBanner(detail) {
+  jobViewIdText.textContent = detail.id;
+  jobViewStatus.innerHTML = "";
+  jobViewStatus.appendChild(statusBadge(detail.status));
+  jobViewMeta.textContent =
+    `${detail.file_count} files · ${formatGB(detail.total_bytes)} · started ${new Date(detail.created_at).toLocaleString()}`;
+  jobViewBanner.hidden = false;
+}
+
+// Re-reads the job's status (e.g. Running -> Completed) once its stream ends.
+async function refreshJobBanner() {
+  if (!jobViewId) return;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobViewId)}`);
+    if (res.ok) setJobBanner(await res.json());
+  } catch (e) { /* the banner just keeps its last status */ }
+}
+
+// Read-only list of the files this job was started with.
+function renderJobSnapshotSelection(files) {
+  document.querySelector("#selection-step h2").textContent = "Files in this job";
+  scanTableBody.innerHTML = "";
+
+  const totalSize = files.reduce((s, f) => s + (f.size_bytes || 0), 0);
+  const totalDuration = files.reduce((s, f) => s + (f.duration_sec || 0), 0);
+
+  const head = document.createElement("tr");
+  head.className = "scope-row";
+  head.innerHTML = `<td class="col-label"><span class="row-label-text">Selected files</span></td>
+    <td>${formatCount(files.length)}</td><td>${formatBytes(totalSize)}</td><td>${formatDuration(totalDuration)}</td>`;
+  scanTableBody.appendChild(head);
+
+  const addRow = (label, size, duration) => {
+    const tr = document.createElement("tr");
+    tr.className = "file-row";
+    const first = document.createElement("td");
+    first.className = "col-label";
+    const span = document.createElement("span");
+    span.className = "row-label-text";
+    span.textContent = label; // file names are arbitrary text, never markup
+    first.appendChild(span);
+    tr.appendChild(first);
+    for (const text of ["", size, duration]) {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      tr.appendChild(cell);
+    }
+    scanTableBody.appendChild(tr);
+  };
+  files.slice(0, MAX_SNAPSHOT_FILE_ROWS).forEach((f) => {
+    addRow(f.path, f.size_bytes ? formatBytes(f.size_bytes) : "", formatDuration(f.duration_sec || 0));
+  });
+  if (files.length > MAX_SNAPSHOT_FILE_ROWS) {
+    addRow(`… and ${files.length - MAX_SNAPSHOT_FILE_ROWS} more files`, "", "");
+  }
+
+  selectionSummary.textContent =
+    `Selected: ${files.length} files — ${formatBytes(totalSize)}, ${formatDuration(totalDuration)}`;
+}
+
+// Puts the job's options into the real controls (they are locked right after).
+function applyJobOptions(snap) {
+  modelSelect.value = snap.model;
+  formatChecks.querySelectorAll("input[type=checkbox]").forEach((c) => {
+    c.checked = snap.formats.includes(c.value);
+  });
+  executionRadios.forEach((r) => { r.checked = r.value === snap.execution; });
+  localFields.hidden = snap.execution !== "local";
+  modalFields.hidden = snap.execution !== "modal";
+  if (snap.gpu) gpuSelect.value = snap.gpu;
+  cleanupCheck.checked = !!snap.cleanup;
+  if ([...languageSelect.options].some((o) => o.value === snap.language)) languageSelect.value = snap.language;
+  translateCheck.checked = !!snap.translate;
+  updateTranslateState();
+
+  // Modal.com / Hugging Face tokens are never stored with a job, so there
+  // is nothing to show -- hide those fields rather than show empty boxes.
+  document.getElementById("hf-token").closest(".field-row").hidden = true;
+  for (const id of ["modal-token-id", "modal-token-secret"]) {
+    document.getElementById(id).closest(".password-field").hidden = true;
+    const label = document.querySelector(`label[for="${id}"]`);
+    if (label) label.hidden = true;
+  }
+}
+
+async function openJobView(jobId) {
+  let detail;
+  try {
+    const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (!res.ok) throw new Error();
+    detail = await res.json();
+  } catch (e) {
+    folderStatus.textContent =
+      "That job could not be found — only the 50 most recent jobs are kept. Open the Job Explorer to pick another.";
+    folderStatus.className = "status error";
+    folderStatus.hidden = false;
+    return;
+  }
+  await languageOptionsReady; // the language list must exist before a value can be selected in it
+
+  jobViewId = jobId;
+  const snap = detail.snapshot;
+  document.title = `LocalScribe — job ${shortJobId(jobId)}`;
+  setJobBanner(detail);
+
+  // Folder, selection, options: the job's own snapshot, read-only.
+  folderPathInput.value = snap.folder_path;
+  [analyzeBtn, resetBtn, browseFolderBtn].forEach((el) => { el.hidden = true; });
+  renderJobSnapshotSelection(snap.files);
+  selectionStep.hidden = false;
+  applyJobOptions(snap);
+  optionsStep.hidden = false;
+
+  // Steps table (the estimate the job was started with); its rows fill in as events replay.
+  const selSize = snap.files.reduce((s, f) => s + (f.size_bytes || 0), 0);
+  const selDuration = snap.files.reduce((s, f) => s + (f.duration_sec || 0), 0);
+  const modeLabel = snap.execution === "modal" ? `Modal.com (${snap.gpu})` : "Local";
+  previewSelectionSummary.textContent =
+    `${snap.files.length} files — ${formatBytes(selSize)}, ${formatDuration(selDuration)} · ${snap.model} model · ${snap.formats.join(", ")} · ${modeLabel}`;
+  renderPhaseTable(detail.phases.phases, detail.phases.total);
+  previewBtn.hidden = true;
+  previewPanel.hidden = false;
+  beginRow.hidden = true;
+  actionStep.hidden = false;
+
+  setPreRunSectionsLocked(true);
+
+  // Progress bar + log + Steps rows: replay (and, if running, follow) the job.
+  resetRunPanel();
+  showJobIdDisplay(jobId);
+  resetPhaseTracking(snap.files, snap.execution, snap.cleanup);
+  cancelBtn.disabled = !detail.live;
+  startJobStream(jobId);
+}
+
+const requestedJobId = new URLSearchParams(window.location.search).get("job");
+if (requestedJobId) openJobView(requestedJobId);

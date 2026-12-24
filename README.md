@@ -34,6 +34,16 @@ either on your own machine (CPU) or on [Modal.com](https://modal.com) GPUs.
 - Optionally deletes the intermediate audio file it extracts from video,
   never a file you already had — cleanup still runs even if a later
   phase failed or the job was cancelled.
+- **Job Explorer**: every recent job (the 50 latest) in one table —
+  ID, date, status, file count, size in GB, a summary, and how long it
+  took. Open any job to see exactly what was selected and which options
+  it used, plus its steps, progress and full log; a job that is still
+  running keeps updating live.
+- **Up to 3 jobs at once** (local and Modal.com combined). Starting a
+  fourth shows a "too many jobs running" dialog with a shortcut to the
+  Job Explorer. Two jobs never touch the same file: Preview lists any
+  selected file another running job already holds, and Begin stays
+  hidden until you remove them from the selection.
 
 ## Setup
 
@@ -84,6 +94,9 @@ either on your own machine (CPU) or on [Modal.com](https://modal.com) GPUs.
    extracted, so "Cancelling…" can take a few seconds to settle while that
    finishes.
 6. Review the diagnostics summary once it's done.
+7. Open **Job Explorer** (top bar) any time to find a past or running
+   job. Click a row to open it on the Home page; **New job** returns to a
+   blank form. The top bar shows how many of the 3 job slots are in use.
 
 Output files land next to the source file with the same base name (e.g.
 `clip.mp4` → `clip.txt`, `clip.srt`, …). If "delete intermediate audio
@@ -123,6 +136,21 @@ Options panel (applies to both Local and Modal execution) to raise the
 download rate limit for that first download — unauthenticated requests
 are capped lower and can occasionally get rate-limited.
 
+## Job history
+
+Jobs are recorded in a local SQLite file, `job_history.db` (created at
+runtime, gitignored, never committed): what each job was run with, its
+steps, and every progress/log event, so a finished job can be replayed
+exactly. Only the **50 most recent** jobs are kept; a running job is never
+pruned. Modal.com and Hugging Face tokens are **never** stored with a job.
+If the server stops while a job is running, that job shows as
+**Interrupted** the next time it starts.
+
+Handy for your own analysis — e.g. with [DuckDB](https://duckdb.org)
+(not required by the app):
+`duckdb -c "select * from read_json('logs/*.jsonl')"` reads the detailed
+per-job process logs directly.
+
 ## Logs
 
 Every transcription job writes a JSON-line log file to
@@ -133,21 +161,14 @@ troubleshooting beyond the short, friendly message shown in the UI.
 
 ## Project structure
 
+See [docs/code-tree.md](docs/code-tree.md) for the annotated tree. In short:
+
 ```text
-backend/
-  main.py            FastAPI app: serves frontend/, mounts the API
-  scanner.py          recursive folder walk + classification
-  ffmpeg_utils.py      locate ffmpeg/ffprobe, extract audio
-  estimator.py         per-phase time/cost estimates
-  pipeline.py           per-file orchestration (extract -> transcribe -> write -> cleanup)
-  jobs.py                in-memory job registry + SSE event queue
-  logging_utils.py        JSON-line job logs
-  transcription/
-    engine.py              local faster-whisper wrapper
-    modal_app.py             Modal.com GPU execution
-    writers.py                segments -> txt/srt/vtt/json/tsv
-frontend/
-  index.html, app.js, style.css   single-page UI, no build step
+backend/     FastAPI app, job registry + SQLite history, pipeline, transcription engines
+frontend/    index.html + app.js (Home), jobs.html + jobs.js (Job Explorer),
+             common.js (shared helpers + nav), style.css -- no build step
+tests/       pytest suite (uv run pytest)
+docs/        PRD, plan, code tree
 ```
 
 ## License
